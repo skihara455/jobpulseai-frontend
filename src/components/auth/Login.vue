@@ -10,7 +10,7 @@
           </div>
 
           <v-card-text class="pt-6">
-            <v-form ref="form" v-model="valid" @submit.prevent="login">
+            <v-form ref="form" v-model="valid" @submit.prevent="onLogin">
               <v-text-field
                 v-model="email"
                 :rules="emailRules"
@@ -29,14 +29,20 @@
                 :type="showPassword ? 'text' : 'password'"
                 prepend-inner-icon="mdi-lock"
                 :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
-                @click:append-inner="showPassword=!showPassword"
+                @click:append-inner="showPassword = !showPassword"
                 variant="outlined"
                 color="primary"
                 class="mb-2"
                 autocomplete="current-password"
               />
               <div class="d-flex justify-space-between align-center mb-6">
-                <v-checkbox v-model="rememberMe" label="Remember me" color="primary" hide-details class="mt-0" />
+                <v-checkbox
+                  v-model="rememberMe"
+                  label="Remember me"
+                  color="primary"
+                  hide-details
+                  class="mt-0"
+                />
                 <router-link to="/forgot-password" class="text-caption text-primary text-decoration-none">
                   Forgot password?
                 </router-link>
@@ -85,11 +91,13 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import axios from 'axios'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 const router = useRouter()
+const auth = useAuthStore()
+
 const form = ref(null)
 const valid = ref(false)
 const email = ref('')
@@ -111,38 +119,36 @@ const passwordRules = [
 ]
 const security = ['SSL Secured', 'Data Encrypted', 'Privacy Protected']
 
-// Login function
-const login = async () => {
+onMounted(() => {
+  const saved = localStorage.getItem('userEmail')
+  if (saved) { email.value = saved; rememberMe.value = true }
+})
+
+const onLogin = async () => {
   const res = await form.value?.validate()
   if (!res?.valid) return
   loading.value = true
+  loginError.value = false
+  errorMessage.value = ''
   try {
-    const response = await axios.post(
-      `${import.meta.env.VITE_API_BASE_URL}/auth/login`,
-      {
-        email: email.value,
-        password: password.value
-      }
-    )
+    await auth.login({ email: email.value, password: password.value })
 
-    // Backend returns { token, user }
-    const { token, user } = response.data
-
-    const store = rememberMe.value ? localStorage : sessionStorage
-    store.setItem('authToken', token)
-    store.setItem('user', JSON.stringify(user))
-
-    if (rememberMe.value) {
-      localStorage.setItem('userEmail', email.value)
-    } else {
-      localStorage.removeItem('userEmail')
-    }
+    if (rememberMe.value) localStorage.setItem('userEmail', email.value)
+    else localStorage.removeItem('userEmail')
 
     loginSuccess.value = true
-    setTimeout(() => router.push('/dashboard'), 900)
+
+    setTimeout(() => {
+      // ✅ honor ?redirect=... if present, else go to /dashboard
+      const target = router.currentRoute.value.query?.redirect || '/dashboard'
+      router.replace(String(target))
+    }, 900)
   } catch (e) {
     errorMessage.value =
-      e?.response?.data?.message || e?.message || 'Login failed. Please try again.'
+      e?.response?.data?.error?.message ||
+      e?.response?.data?.message ||
+      e?.message ||
+      'Login failed. Please try again.'
     loginError.value = true
   } finally {
     loading.value = false

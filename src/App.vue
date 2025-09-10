@@ -17,7 +17,6 @@
       class="elevation-2"
     >
       <v-list density="compact" nav>
-
         <v-list-item class="px-2">
           <template #prepend>
             <v-avatar size="36">
@@ -67,7 +66,7 @@
     <!-- Footer -->
     <Footer v-if="!hideNav" />
 
-    <!-- Global Loading Overlay (Vuetify 3 uses :model-value) -->
+    <!-- Global Loading Overlay -->
     <v-overlay :model-value="loading" persistent class="align-center justify-center">
       <div class="d-flex flex-column align-center">
         <v-progress-circular indeterminate size="64" color="primary" />
@@ -80,39 +79,39 @@
 <script>
 import NavBar from '@/components/layout/NavBar.vue'
 import Footer from '@/components/layout/Footer.vue'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 export default {
   name: 'App',
   components: { NavBar, Footer },
   data() {
-    return {
-      drawer: false,
-      loading: false
-    }
+    return { drawer: false, loading: false }
   },
   computed: {
-    hideNav() {
-      return this.$route.meta?.hideNav || false
-    }
+    hideNav() { return this.$route.meta?.hideNav || false }
   },
   watch: {
-    // Close drawer whenever we navigate (nice on mobile)
-    $route() {
-      this.drawer = false
-    }
+    $route() { this.drawer = false } // close drawer on navigation
   },
   methods: {
-    handleLogout() {
+    async handleLogout() {
       this.loading = true
-      setTimeout(() => {
-        this.loading = false
+      try {
+        const auth = useAuthStore()
+        await auth.logout() // clear token + user via store
         this.$router.push({ name: 'Home' })
-        // relies on a toast plugin already registered
         this.$toast?.success?.('You have been logged out successfully')
-      }, 1000)
+      } finally {
+        this.loading = false
+      }
     }
   },
-  mounted() {
+  async mounted() {
+    // initialize auth on app load (restores user, calls /auth/me if token exists)
+    const auth = useAuthStore()
+    await auth.init()
+
+    // keep your existing friendly loader
     this.loading = true
     setTimeout(() => (this.loading = false), 1200)
   }
@@ -120,33 +119,13 @@ export default {
 </script>
 
 <style scoped>
-/* Soft app background */
-.v-main {
-  background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-  min-height: calc(100vh - 64px);
-}
-
-/* Content shell padding to breathe */
-.page-shell {
-  padding: clamp(8px, 2.5vw, 24px);
-}
-
-/* Smooth list interactions */
-:deep(.v-list-item) {
-  transition: background-color .2s ease, transform .2s ease;
-  border-radius: 10px;
-}
-:deep(.v-list-item:hover) {
-  background-color: rgba(0, 0, 0, 0.04);
-  transform: translateX(2px);
-}
-
-/* Route transitions */
-.fade-enter-active, .fade-leave-active { transition: opacity .25s ease; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-
-.slide-enter-active, .slide-leave-active { transition: transform .28s ease, opacity .28s ease; }
-.slide-enter-from, .slide-leave-to { opacity: 0; transform: translateY(8px); }
+.v-main{background:linear-gradient(135deg,#f5f7fa 0%,#c3cfe2 100%);min-height:calc(100vh - 64px)}
+.page-shell{padding:clamp(8px,2.5vw,24px)}
+:deep(.v-list-item){transition:background-color .2s ease, transform .2s ease;border-radius:10px}
+:deep(.v-list-item:hover){background-color:rgba(0,0,0,.04);transform:translateX(2px)}
+.fade-enter-active,.fade-leave-active{transition:opacity .25s ease}
+.fade-enter-from,.fade-leave-to{opacity:0}
+.slide-enter-active,.slide-leave-active{transition:transform .28s ease,opacity .28s ease}
+.slide-enter-from,.slide-leave-to{opacity:0;transform:translateY(8px)}
 </style>
-
-            
+       

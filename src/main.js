@@ -1,3 +1,4 @@
+// src/main.js
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
@@ -17,9 +18,6 @@ import './assets/global.css'
 // Plugins
 import ToastPlugin from 'vue-toast-notification'
 import 'vue-toast-notification/dist/theme-bootstrap.css'
-// If you want to keep vue-loading-overlay globally, prefer registering the component:
-// import Loading from 'vue-loading-overlay'
-// import 'vue-loading-overlay/dist/css/vue-loading.css'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -28,11 +26,7 @@ const pinia = createPinia()
 const vuetify = createVuetify({
   components,
   directives,
-  icons: {
-    defaultSet: 'mdi',
-    aliases,
-    sets: { mdi }
-  },
+  icons: { defaultSet: 'mdi', aliases, sets: { mdi } },
   theme: {
     defaultTheme: 'jobpulseLight',
     themes: {
@@ -66,13 +60,11 @@ const vuetify = createVuetify({
   },
 })
 
-// Use plugins
-app.use(router)
+// Register plugins (Pinia first is fine)
 app.use(pinia)
+app.use(router)
 app.use(vuetify)
 app.use(ToastPlugin, { position: 'top-right', duration: 3500 })
-// If using vue-loading-overlay globally, register the component instead of the plugin:
-// app.component('VueLoading', Loading)
 
 // Global helpers
 app.config.globalProperties.$filters = {
@@ -84,9 +76,7 @@ app.config.globalProperties.$filters = {
         month: 'short',
         day: 'numeric',
       })
-    } catch {
-      return ''
-    }
+    } catch { return '' }
   },
   truncateText(text = '', length = 50) {
     if (typeof text !== 'string') return ''
@@ -97,25 +87,16 @@ app.config.globalProperties.$filters = {
 app.config.errorHandler = (err, instance, info) => {
   // eslint-disable-next-line no-console
   console.error('[Global error]', err, info)
-  // TODO: send to your error tracker (Sentry, LogRocket, etc.)
 }
 
-// Brand name (keep this consistent across the app)
+// Brand name
 app.config.globalProperties.$appName = 'JobPulseAI'
 
-// Mount AFTER router is ready to avoid flicker and wrong initial route state
+// Mount after router is ready
 router.isReady().then(() => {
   app.mount('#app')
-
   if (import.meta.env.DEV) {
     // eslint-disable-next-line no-console
-    console.log(`
-  JobPulseAI initialized 🚀
-  ------------------------
-  Version: 1.0.0
-  Env: ${import.meta.env.MODE}
-  Ready to connect talent with opportunity!
-`)
+    console.log(`JobPulseAI initialized 🚀  Env: ${import.meta.env.MODE}`)
   }
 })
-
