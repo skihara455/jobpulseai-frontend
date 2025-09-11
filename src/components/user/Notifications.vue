@@ -8,7 +8,13 @@
           <p class="text-h6 text-medium-emphasis">Stay updated with your career activities</p>
         </v-col>
         <v-col cols="12" md="4" class="text-md-end">
-          <v-btn variant="outlined" color="primary" @click="markAllAsRead" :loading="markingAllAsRead">
+          <v-btn
+            variant="outlined"
+            color="primary"
+            @click="markAllAsRead"
+            :loading="markingAllAsRead || ns.loading"
+            :disabled="!anyUnread"
+          >
             <v-icon start>mdi-check-all</v-icon> Mark All as Read
           </v-btn>
         </v-col>
@@ -63,7 +69,11 @@
         <v-icon color="primary" class="mr-2">mdi-bell</v-icon>{{ filterTitle }}
       </v-card-title>
 
-      <template v-if="filteredNotifications.length">
+      <v-alert v-if="ns.error" type="error" class="mx-4 mb-4">{{ ns.error }}</v-alert>
+
+      <v-skeleton-loader v-if="ns.loading" class="mx-4 my-4" type="list-item-two-line@5" />
+
+      <template v-else-if="filteredNotifications.length">
         <v-list>
           <template v-for="n in filteredNotifications" :key="n.id">
             <v-list-item
@@ -86,11 +96,20 @@
                 <div class="text-right">
                   <div class="text-caption text-medium-emphasis mb-1">{{ timeAgo(n.timestamp) }}</div>
                   <div class="d-flex justify-end">
-                    <v-btn v-if="!n.read" icon variant="text" size="small" color="primary" @click.stop="markAsRead(n)">
+                    <v-btn
+                      v-if="!n.read"
+                      icon variant="text" size="small" color="primary"
+                      :loading="loadingIds.has(n.id)"
+                      @click.stop="markAsRead(n)"
+                      :aria-label="`Mark ${n.title} as read`"
+                    >
                       <v-icon>mdi-email-open</v-icon>
                     </v-btn>
                     <v-btn icon variant="text" size="small" color="grey" @click.stop="toggleImportant(n)">
                       <v-icon>{{ n.important ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>
+                    </v-btn>
+                    <v-btn icon variant="text" size="small" color="error" @click.stop="remove(n)">
+                      <v-icon>mdi-delete</v-icon>
                     </v-btn>
                   </div>
                 </div>
@@ -114,7 +133,7 @@
     </section>
 
     <!-- Empty state w/ reset -->
-    <section v-if="!filteredNotifications.length && !loadingMore" class="text-center mt-12">
+    <section v-if="!filteredNotifications.length && !ns.loading" class="text-center mt-12">
       <v-icon size="96" color="grey-lighten-2" class="mb-4">mdi-bell-check</v-icon>
       <h3 class="text-h5 font-weight-medium mb-2">No notifications found</h3>
       <p class="text-body-1 text-medium-emphasis mb-4">Try adjusting your filters or check back later.</p>
@@ -124,9 +143,18 @@
     <!-- Filters dialog -->
     <v-dialog v-model="showFilterDialog" max-width="480">
       <v-card rounded="lg">
-        <v-card-title class="text-h5 font-weight-bold"><v-icon color="primary" class="mr-2">mdi-filter</v-icon>Advanced Filters</v-card-title>
+        <v-card-title class="text-h5 font-weight-bold">
+          <v-icon color="primary" class="mr-2">mdi-filter</v-icon>Advanced Filters
+        </v-card-title>
         <v-card-text>
-          <v-select v-model="typeFilter" :items="notificationTypes" item-title="title" item-value="value" label="Notification Type" multiple chips variant="outlined"/>
+          <v-select
+            v-model="typeFilter"
+            :items="notificationTypes"
+            item-title="title"
+            item-value="value"
+            label="Notification Type"
+            multiple chips variant="outlined"
+          />
           <v-menu v-model="dateMenu" :close-on-content-click="false">
             <template #activator="{ props }">
               <v-text-field v-bind="props" v-model="dateRangeText" label="Date Range" variant="outlined" prepend-inner-icon="mdi-calendar" readonly/>
@@ -150,12 +178,14 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useNotificationsStore } from '@/stores/useNotificationsStore'
 
 const router = useRouter()
+const ns = useNotificationsStore()
 
-/* State */
+/* UI State */
 const filter = ref('all')
 const sortAscending = ref(false)
 const showFilterDialog = ref(false)
@@ -167,19 +197,33 @@ const loadingMore = ref(false)
 const showSnackbar = ref(false)
 const snackbarMessage = ref('')
 const snackbarColor = ref('success')
-const hasMoreNotifications = ref(true)
+const hasMoreNotifications = ref(false) // set true if you add pagination
+const loadingIds = ref(new Set())
 
-/* Seed data (demo) */
-const notifications = ref([
-  { id:1, type:'job', title:'New Job Match', message:'Senior Frontend Developer at TechCorp (92% match)', timestamp:new Date(Date.now()-5*60*1000),  read:false, important:true,  action:{ route:{ name:'JobDetails', params:{ id:123 }}}},
-  { id:2, type:'application', title:'Application Viewed', message:'Product Manager at InnovateCo viewed', timestamp:new Date(Date.now()-30*60*1000), read:false, important:false, action:{ route:{ name:'Applications' }}},
-  { id:3, type:'message', title:'New Message', message:'Sarah Johnson sent you a message', timestamp:new Date(Date.now()-2*60*60*1000), read:true,  important:true,  action:{ route:{ name:'Messages' }}},
-  { id:4, type:'event', title:'Upcoming Event', message:'Interview Workshop starts in 2 days', timestamp:new Date(Date.now()-24*60*60*1000), read:true, important:false, action:{ route:{ name:'Events' }}},
-  { id:5, type:'achievement', title:'Achievement Unlocked', message:'Completed React Mastery course', timestamp:new Date(Date.now()-2*24*60*60*1000), read:true, important:true, action:{ route:{ name:'Achievements' }}},
-  { id:6, type:'system', title:'System Update', message:'New features on your dashboard', timestamp:new Date(Date.now()-3*24*60*60*1000), read:true, important:false, action:{ route:{ name:'Home' }}},
-])
+/* Map raw backend item -> UI shape */
+function mapItem(raw) {
+  const read = typeof raw.read === 'boolean'
+    ? raw.read
+    : (raw.read_at ? true : false)
 
-/* Computed */
+  return {
+    id: raw.id,
+    type: raw.type || raw.category || 'system',
+    title: raw.title || raw.subject || 'Notification',
+    message: raw.message || raw.body || '',
+    timestamp: raw.created_at || raw.timestamp || new Date().toISOString(),
+    read,
+    important: !!raw.important, // local toggle if backend doesn’t support
+    action: raw.action || null,
+  }
+}
+
+/* Source list from store */
+const notifications = computed(() => (ns.items || []).map(mapItem))
+
+/* Derived/computed */
+const anyUnread = computed(() => notifications.value.some(n => !n.read))
+
 const filteredNotifications = computed(() => {
   let list = [...notifications.value]
 
@@ -237,41 +281,82 @@ const timeAgo = (ts) => {
   return fmtDate(ts)
 }
 
-/* Actions */
+/* Snackbar helper */
 const showMsg = (msg, color='success') => { snackbarMessage.value = msg; snackbarColor.value = color; showSnackbar.value = true }
 
-const markAsRead = (n) => { n.read = true; showMsg('Notification marked as read') }
-const markAllAsRead = () => {
-  markingAllAsRead.value = true
-  setTimeout(() => {
-    notifications.value.forEach(n => n.read = true)
-    markingAllAsRead.value = false
-    showMsg('All notifications marked as read')
-  }, 400)
-}
-const toggleImportant = (n) => { n.important = !n.important; showMsg(n.important ? 'Marked as important' : 'Removed from important', 'info') }
-const openNotification = (n) => {
-  if (!n.read) n.read = true
-  if (n.action?.route) router.push(n.action.route)
-}
-const resetFilters = () => { filter.value='all'; typeFilter.value=[]; dateRange.value=[] }
-const clearFilters = () => { typeFilter.value=[]; dateRange.value=[] }
-const loadMore = () => {
-  loadingMore.value = true
-  setTimeout(() => {
-    // Example: append 0 new to simulate end of list
-    hasMoreNotifications.value = false
-    loadingMore.value = false
-    showMsg('No more notifications', 'info')
-  }, 600)
+/* Actions (wire to store) */
+async function markAsRead(n) {
+  loadingIds.value.add(n.id)
+  try {
+    await ns.markRead(n.id)
+    n.read = true
+    showMsg('Notification marked as read')
+  } catch (e) {
+    showMsg('Failed to mark as read', 'error')
+  } finally {
+    loadingIds.value.delete(n.id)
+  }
 }
 
-/* Select items */
-const notificationTypes = [
-  { value:'job', title:'Job Alerts' }, { value:'application', title:'Applications' }, { value:'message', title:'Messages' },
-  { value:'skill', title:'Skills' }, { value:'event', title:'Events' }, { value:'achievement', title:'Achievements' },
-  { value:'system', title:'System' }, { value:'recommendation', title:'Recommendations' }
-]
+async function markAllAsRead() {
+  if (!anyUnread.value) return
+  markingAllAsRead.value = true
+  try {
+    await ns.markAllRead()
+    // reflect locally
+    ns.items = ns.items.map(it => ({ ...it, read: true, read_at: it.read_at || new Date().toISOString() }))
+    showMsg('All notifications marked as read')
+  } catch (e) {
+    showMsg('Failed to mark all as read', 'error')
+  } finally {
+    markingAllAsRead.value = false
+  }
+}
+
+function toggleImportant(n) {
+  n.important = !n.important // local-only toggle
+  showMsg(n.important ? 'Marked as important' : 'Removed from important', 'info')
+}
+
+async function remove(n) {
+  loadingIds.value.add(n.id)
+  try {
+    await ns.remove(n.id)
+    showMsg('Notification removed', 'info')
+  } catch (e) {
+    showMsg('Failed to remove', 'error')
+  } finally {
+    loadingIds.value.delete(n.id)
+  }
+}
+
+function openNotification(n) {
+  if (!n.read) markAsRead(n)
+  // Optional routing if backend provides a link/route
+  if (n.action?.route) router.push(n.action.route)
+  else if (n.action?.path) router.push(n.action.path)
+}
+
+/* Filters ctrl */
+function resetFilters() { filter.value='all'; typeFilter.value=[]; dateRange.value=[] }
+function clearFilters() { typeFilter.value=[]; dateRange.value=[] }
+
+/* Pagination stub (extend your store if you add backend paging) */
+async function loadMore() {
+  loadingMore.value = true
+  try {
+    // Example: if you later add paging, call ns.fetchAll({ page: nextPage })
+    hasMoreNotifications.value = false
+    showMsg('No more notifications', 'info')
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+/* Initial load */
+onMounted(() => {
+  ns.fetchAll()
+})
 </script>
 
 <style scoped>

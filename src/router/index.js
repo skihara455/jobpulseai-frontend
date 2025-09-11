@@ -1,4 +1,6 @@
+// src/router/index.js
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 // Public pages
 import WelcomePage from '../components/public/WelcomePage.vue'
@@ -83,7 +85,7 @@ const routes = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(), // or createWebHistory(import.meta.env.BASE_URL)
   routes,
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
@@ -92,20 +94,42 @@ const router = createRouter({
   }
 })
 
-// Guards
-router.beforeEach((to, from, next) => {
+// ---- Guards (Pinia store–based) ----
+router.beforeEach(async (to, from, next) => {
+  // Title
   document.title = to.meta.title || 'JobPulseAI'
-  const isAuthenticated = localStorage.getItem('authToken')
-  const userRole = localStorage.getItem('userRole') || 'user'
 
-  if (to.meta.preventIfAuthenticated && isAuthenticated) return next('/dashboard')
-  if (to.meta.requiresAuth && !isAuthenticated) return next('/login')
-  if (to.meta.requiresAdmin && userRole !== 'admin') return next('/home')
+  const auth = useAuthStore()
+  const hasToken = auth.isAuthenticated
+  const hasUser = !!auth.user
 
-  next()
+  // If we have a token but no user yet (e.g., hard refresh), hydrate once
+  if (hasToken && !hasUser) {
+    try { await auth.fetchMe() } catch { /* handled in store */ }
+  }
+
+  // prevent visiting login/signup when already logged in
+  if (to.meta?.preventIfAuthenticated && auth.isAuthenticated) {
+    return next({ path: '/dashboard' })
+  }
+
+  // protect private routes
+  if (to.meta?.requiresAuth && !auth.isAuthenticated) {
+    return next({ path: '/login', query: { redirect: to.fullPath } })
+  }
+
+  // optional: admin-only routes (use `meta.requiresAdmin: true` on such routes)
+  if (to.meta?.requiresAdmin) {
+    const role = (auth.roleName || '').toLowerCase()
+    if (role !== 'admin') return next({ path: '/home' })
+  }
+
+  return next()
 })
 
 router.afterEach((to) => {
+  // Simple navigation log (helpful while wiring things)
+  // eslint-disable-next-line no-console
   console.log(`Navigated to: ${to.name}`)
 })
 

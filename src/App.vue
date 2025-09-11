@@ -67,7 +67,7 @@
     <Footer v-if="!hideNav" />
 
     <!-- Global Loading Overlay -->
-    <v-overlay :model-value="loading" persistent class="align-center justify-center">
+    <v-overlay :model-value="globalLoading" persistent class="align-center justify-center">
       <div class="d-flex flex-column align-center">
         <v-progress-circular indeterminate size="64" color="primary" />
         <p class="mt-4 text-medium-emphasis">Loading...</p>
@@ -85,36 +85,46 @@ export default {
   name: 'App',
   components: { NavBar, Footer },
   data() {
-    return { drawer: false, loading: false }
+    return {
+      drawer: false,
+      loading: false,
+      auth: useAuthStore(), // single store instance
+    }
   },
   computed: {
-    hideNav() { return this.$route.meta?.hideNav || false }
+    hideNav() {
+      return this.$route.meta?.hideNav || false
+    },
+    // show overlay if either app-level or auth store is busy
+    globalLoading() {
+      return this.loading || this.auth.loading
+    },
   },
   watch: {
-    $route() { this.drawer = false } // close drawer on navigation
+    $route() {
+      this.drawer = false // close drawer on navigation
+    },
   },
   methods: {
     async handleLogout() {
       this.loading = true
       try {
-        const auth = useAuthStore()
-        await auth.logout() // clear token + user via store
+        await this.auth.logout() // clear token + user via store
         this.$router.push({ name: 'Home' })
         this.$toast?.success?.('You have been logged out successfully')
       } finally {
         this.loading = false
       }
-    }
+    },
   },
   async mounted() {
     // initialize auth on app load (restores user, calls /auth/me if token exists)
-    const auth = useAuthStore()
-    await auth.init()
+    await this.auth.init()
 
     // keep your existing friendly loader
     this.loading = true
     setTimeout(() => (this.loading = false), 1200)
-  }
+  },
 }
 </script>
 
@@ -128,4 +138,3 @@ export default {
 .slide-enter-active,.slide-leave-active{transition:transform .28s ease,opacity .28s ease}
 .slide-enter-from,.slide-leave-to{opacity:0;transform:translateY(8px)}
 </style>
-       

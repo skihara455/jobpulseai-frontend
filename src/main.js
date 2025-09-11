@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import { createPinia } from 'pinia'
+import { useAuthStore } from '@/stores/useAuthStore'   // ✅ add
 
 // Vuetify
 import 'vuetify/styles'
@@ -60,7 +61,7 @@ const vuetify = createVuetify({
   },
 })
 
-// Register plugins (Pinia first is fine)
+// Register plugins
 app.use(pinia)
 app.use(router)
 app.use(vuetify)
@@ -92,11 +93,21 @@ app.config.errorHandler = (err, instance, info) => {
 // Brand name
 app.config.globalProperties.$appName = 'JobPulseAI'
 
-// Mount after router is ready
-router.isReady().then(() => {
-  app.mount('#app')
-  if (import.meta.env.DEV) {
+// ✅ Bootstrap auth before mounting (no top-level await issues)
+;(async () => {
+  try {
+    const auth = useAuthStore()
+    await auth.init()          // hydrate from token -> /auth/me if needed
+    await router.isReady()     // ensure routes are ready
+    app.mount('#app')
+    if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console
+      console.log(`JobPulseAI initialized 🚀  Env: ${import.meta.env.MODE}`)
+    }
+  } catch (e) {
+    // Even if init fails, mount the app so UI can show errors/login page
+    app.mount('#app')
     // eslint-disable-next-line no-console
-    console.log(`JobPulseAI initialized 🚀  Env: ${import.meta.env.MODE}`)
+    console.error('Bootstrap error:', e)
   }
-})
+})()

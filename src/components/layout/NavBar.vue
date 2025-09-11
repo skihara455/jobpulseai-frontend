@@ -41,7 +41,6 @@
           />
         </v-list>
       </v-menu>
-      <!-- (Reports removed) -->
     </div>
 
     <v-spacer />
@@ -94,7 +93,9 @@
                 <v-list-item-subtitle>{{ n.time }}</v-list-item-subtitle>
               </v-list-item>
             </template>
-            <v-list-item v-else><v-list-item-title>No new notifications</v-list-item-title></v-list-item>
+            <v-list-item v-else>
+              <v-list-item-title>No new notifications</v-list-item-title>
+            </v-list-item>
           </v-list>
           <v-divider />
           <v-card-actions><v-btn variant="text" color="primary" to="/notifications">View All</v-btn></v-card-actions>
@@ -106,15 +107,17 @@
         <v-menu location="bottom end" :offset="8" transition="scale-transition">
           <template #activator="{ props }">
             <v-btn icon v-bind="props" class="user-btn" aria-label="Open user menu">
-              <v-avatar size="36"><v-img :src="user.avatar" alt="User avatar" /></v-avatar>
+              <v-avatar size="36">
+                <v-img :src="avatarUrl" alt="User avatar" />
+              </v-avatar>
             </v-btn>
           </template>
           <v-card width="260">
             <v-list>
               <v-list-item>
-                <v-list-item-avatar><v-img :src="user.avatar" /></v-list-item-avatar>
-                <v-list-item-title class="font-weight-bold">{{ user.name }}</v-list-item-title>
-                <v-list-item-subtitle>{{ user.email }}</v-list-item-subtitle>
+                <v-list-item-avatar><v-img :src="avatarUrl" /></v-list-item-avatar>
+                <v-list-item-title class="font-weight-bold">{{ user?.name || 'User' }}</v-list-item-title>
+                <v-list-item-subtitle>{{ user?.email }}</v-list-item-subtitle>
               </v-list-item>
             </v-list>
             <v-divider />
@@ -123,12 +126,11 @@
               <v-list-item to="/profile" prepend-icon="mdi-account" title="Profile" />
               <v-list-item to="/saved-jobs" prepend-icon="mdi-bookmark" title="Saved Jobs" />
               <v-list-item to="/settings" prepend-icon="mdi-cog" title="Settings" />
-              <v-list-item v-if="user.role==='admin'" to="/admin" prepend-icon="mdi-shield-account" title="Admin Panel" />
-              <!-- (Reports removed) -->
+              <v-list-item v-if="isAdmin" to="/admin" prepend-icon="mdi-shield-account" title="Admin Panel" />
             </v-list>
             <v-divider />
             <v-card-actions>
-              <v-btn variant="text" color="error" @click="logout" block>
+              <v-btn variant="text" color="error" @click="handleLogout" block>
                 <v-icon start>mdi-logout</v-icon>Logout
               </v-btn>
             </v-card-actions>
@@ -149,12 +151,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/useAuthStore'
 
 defineProps({ elevation: { type: Number, default: 4 } })
 defineEmits(['toggle-drawer', 'user-logged-out'])
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 
 const searchQuery = ref('')
 const showSearch = ref(false)
@@ -174,19 +178,22 @@ const toolsItems = [
   { title: 'Quiz', to: '/quiz', icon: 'mdi-help-circle' }
 ]
 
-const isAuthenticated = computed(() => !!localStorage.getItem('authToken'))
-const user = computed(() => ({
-  name: 'Alex Kihara',
-  email: 'skihara479@gmail.com',
-  avatar: 'https://randomuser.me/api/portraits/men/1.jpg',
-  role: localStorage.getItem('userRole') || 'user'
-}))
+// ---- Auth-derived state ----
+const isAuthenticated = computed(() => auth.isAuthenticated)
+const user = computed(() => auth.user)
+const isAdmin = computed(() => String(auth.roleName || '').toLowerCase() === 'admin')
+const avatarUrl = computed(() =>
+  user.value?.avatar ||
+  'https://avatars.githubusercontent.com/u/9919?s=200&v=4' // simple fallback
+)
 
+// Notifications (placeholder/demo)
 const notifications = ref([
   { title: 'New job matches available', time: '10m ago', icon: 'mdi-briefcase', color: 'primary' },
   { title: 'Profile is 80% complete', time: '2h ago', icon: 'mdi-account', color: 'info' }
 ])
 
+// ---- UI helpers ----
 const navColor = computed(() => (route.meta?.hideNav ? 'transparent' : 'primary'))
 const navHeight = computed(() => (showSearch.value ? 80 : 64))
 const logoSize = computed(() => (showSearch.value ? 28 : 32))
@@ -195,12 +202,18 @@ const isActive = (to) => route.path.startsWith(to)
 const toggleSearch = () => { showSearch.value = !showSearch.value; if (!showSearch.value) searchQuery.value = '' }
 const performSearch = () => {
   const q = searchQuery.value.trim()
-  if (q) { router.push({ path: '/jobs', query: { search: q } }); showSearch.value = false; searchQuery.value = '' }
+  if (q) {
+    router.push({ path: '/jobs', query: { search: q } })
+    showSearch.value = false
+    searchQuery.value = ''
+  }
 }
-const logout = () => {
-  localStorage.removeItem('authToken')
-  localStorage.removeItem('userRole')
-  router.push('/home')
+
+async function handleLogout() {
+  await auth.logout()
+  // optional event for parent
+  // emit('user-logged-out')
+  router.push('/login')
 }
 
 watch(() => route.fullPath, () => { showSearch.value = false })
@@ -227,4 +240,4 @@ watch(() => route.fullPath, () => { showSearch.value = false })
 .notification-list { max-height: 300px; overflow-y: auto; }
 @media (max-width: 960px) { .brand-text { font-size: 1.2rem; } .search-field { max-width: 200px; } }
 @media (max-width: 600px) { .brand-text { font-size: 1.1rem; } .auth-btn { font-size: .8rem; padding: 0 12px; } }
-</style>  
+</style>

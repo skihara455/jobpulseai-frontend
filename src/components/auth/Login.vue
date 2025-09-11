@@ -11,9 +11,11 @@
 
           <v-card-text class="pt-6">
             <v-form ref="form" v-model="valid" @submit.prevent="onLogin">
+              <!-- Email -->
               <v-text-field
-                v-model="email"
+                v-model.trim="email"
                 :rules="emailRules"
+                :error-messages="serverEmailErrors"
                 label="Email Address"
                 type="email"
                 prepend-inner-icon="mdi-email"
@@ -21,12 +23,19 @@
                 color="primary"
                 class="mb-4"
                 autocomplete="email"
+                :disabled="loading"
+                name="email"
+                inputmode="email"
+                aria-label="Email address"
               />
+
+              <!-- Password -->
               <v-text-field
                 v-model="password"
                 :rules="passwordRules"
-                label="Password"
+                :error-messages="serverPasswordErrors"
                 :type="showPassword ? 'text' : 'password'"
+                label="Password"
                 prepend-inner-icon="mdi-lock"
                 :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
                 @click:append-inner="showPassword = !showPassword"
@@ -34,7 +43,12 @@
                 color="primary"
                 class="mb-2"
                 autocomplete="current-password"
+                :disabled="loading"
+                name="password"
+                aria-label="Password"
+                @keyup.enter="onLogin"
               />
+
               <div class="d-flex justify-space-between align-center mb-6">
                 <v-checkbox
                   v-model="rememberMe"
@@ -42,11 +56,13 @@
                   color="primary"
                   hide-details
                   class="mt-0"
+                  :disabled="loading"
                 />
                 <router-link to="/forgot-password" class="text-caption text-primary text-decoration-none">
                   Forgot password?
                 </router-link>
               </div>
+
               <v-btn
                 :disabled="!valid || loading"
                 :loading="loading"
@@ -81,7 +97,8 @@
       </v-col>
     </v-row>
 
-    <v-snackbar v-model="loginSuccess" color="success" timeout="2500" location="top">
+    <!-- snackbars -->
+    <v-snackbar v-model="loginSuccess" color="success" timeout="2200" location="top">
       <v-icon start>mdi-check-circle</v-icon> Login successful! Redirecting…
     </v-snackbar>
     <v-snackbar v-model="loginError" color="error" timeout="3500" location="top">
@@ -91,13 +108,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/useAuthStore'
 
 const router = useRouter()
 const auth = useAuthStore()
 
+/* ---------- state ---------- */
 const form = ref(null)
 const valid = ref(false)
 const email = ref('')
@@ -109,6 +127,10 @@ const loginSuccess = ref(false)
 const loginError = ref(false)
 const errorMessage = ref('')
 
+const serverEmailErrors = ref([])
+const serverPasswordErrors = ref([])
+
+/* ---------- rules ---------- */
 const emailRules = [
   v => !!v || 'Email is required',
   v => /.+@.+\..+/.test(v) || 'Email must be valid'
@@ -124,31 +146,56 @@ onMounted(() => {
   if (saved) { email.value = saved; rememberMe.value = true }
 })
 
+/* ---------- submit ---------- */
 const onLogin = async () => {
+  if (loading.value) return // prevent double submit
+
   const res = await form.value?.validate()
   if (!res?.valid) return
+
   loading.value = true
   loginError.value = false
   errorMessage.value = ''
-  try {
-    await auth.login({ email: email.value, password: password.value })
+  serverEmailErrors.value = []
+  serverPasswordErrors.value = []
 
-    if (rememberMe.value) localStorage.setItem('userEmail', email.value)
+  try {
+    await auth.login({ email: email.value.trim(), password: password.value })
+
+    if (rememberMe.value) localStorage.setItem('userEmail', email.value.trim())
     else localStorage.removeItem('userEmail')
 
     loginSuccess.value = true
 
-    setTimeout(() => {
-      // ✅ honor ?redirect=... if present, else go to /dashboard
-      const target = router.currentRoute.value.query?.redirect || '/dashboard'
-      router.replace(String(target))
-    }, 900)
+    // compute target and redirect after reactivity settles
+    const q = router.currentRoute.value.query || {}
+    const target =
+      typeof q.redirect === 'string' && q.redirect.startsWith('/')
+        ? q.redirect
+        : '/dashboard'
+
+    await nextTick()
+    await router.replace(String(target))
   } catch (e) {
-    errorMessage.value =
-      e?.response?.data?.error?.message ||
-      e?.response?.data?.message ||
-      e?.message ||
-      'Login failed. Please try again.'
+    const n = e?.normalized
+    const status = n?.status || e?.response?.status || 0
+    const bag = n?.errors || e?.response?.data?.errors || null
+
+    if (status === 401) {
+      errorMessage.value = n?.message || 'Invalid email or password.'
+    } else if (status === 422 && bag) {
+      serverEmailErrors.value = bag.email || []
+      serverPasswordErrors.value = bag.password || []
+      errorMessage.value = n?.message || 'Please fix the highlighted fields.'
+    } else if (status === 429) {
+      errorMessage.value = n?.message || 'Too many attempts. Please try again shortly.'
+    } else {
+      errorMessage.value =
+        n?.message ||
+        e?.response?.data?.message ||
+        e?.message ||
+        'Login failed. Please try again.'
+    }
     loginError.value = true
   } finally {
     loading.value = false
